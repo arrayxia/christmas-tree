@@ -131,6 +131,22 @@
             text-align: center;
         }
 
+        .dedication {
+            margin: 2px 0 0;
+            color: #fceea7;
+            font-size: 26px;
+            font-weight: 400;
+            letter-spacing: 8px;
+            text-shadow: 0 0 30px rgba(252, 238, 167, 0.5);
+            background: linear-gradient(to bottom, #fff, #eebb66);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            font-family: "Noto Serif SC", "Songti SC", "SimSun", "Microsoft YaHei", serif;
+            opacity: 0.92;
+            transition: opacity 0.5s ease;
+            text-align: center;
+        }
+
         /* Controls */
         .upload-wrapper {
             margin-top: 4px;
@@ -198,6 +214,11 @@
                 letter-spacing: 2px;
                 line-height: 1.1;
                 margin-bottom: 0;
+            }
+
+            .dedication {
+                font-size: 18px;
+                letter-spacing: 4px;
             }
 
             .upload-wrapper {
@@ -349,7 +370,7 @@
         }
     </style>
     <style>
-        @import url("https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&display=swap");
+        @import url("https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Noto+Serif+SC:wght@400;600&display=swap");
     </style>
 
     <script type="importmap">
@@ -376,6 +397,7 @@
     <div id="canvas-container"></div>
 
     <div id="ui-layer">
+        <p class="dedication">亲爱的孙老师</p>
         <h1>Merry Christmas</h1>
         <div class="upload-wrapper">
             <label class="upload-btn">
@@ -961,18 +983,28 @@
                 // Draw WebGL frame
                 ctx.drawImage(img, 0, 0);
 
-                // Overlay title only (skip buttons/hints)
+                // Overlay dedication + title (skip buttons/hints)
                 const titleEl = document.querySelector("#ui-layer h1");
                 const title = titleEl?.innerText?.trim() || "Merry Christmas";
-                if (title) {
+                const dedication = document.querySelector("#ui-layer .dedication")?.innerText?.trim() || "";
+                if (title || dedication) {
                     const fontSize = Math.max(48, Math.min(120, canvas.width * 0.045));
-                    ctx.font = `${fontSize}px "Cinzel", "Times New Roman", serif`;
+                    const dedSize = Math.max(28, fontSize * 0.52);
                     ctx.fillStyle = "rgba(252, 238, 167, 0.9)";
                     ctx.textAlign = "center";
                     ctx.textBaseline = "top";
                     ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
                     ctx.shadowBlur = fontSize * 0.2;
-                    ctx.fillText(title, canvas.width / 2, fontSize * 0.35);
+                    let y = fontSize * 0.25;
+                    if (dedication) {
+                        ctx.font = `${dedSize}px "Noto Serif SC", "Songti SC", "SimSun", "Microsoft YaHei", serif`;
+                        ctx.fillText(dedication, canvas.width / 2, y);
+                        y += dedSize * 1.35;
+                    }
+                    if (title) {
+                        ctx.font = `${fontSize}px "Cinzel", "Times New Roman", serif`;
+                        ctx.fillText(title, canvas.width / 2, y);
+                    }
                     ctx.shadowBlur = 0;
                 }
 
