@@ -490,15 +490,15 @@
                 downThreshold: 0.065, // 拇指指尖与食指指尖距离阈值（更容易进入）
                 upThreshold: 0.11     // 退出捏合的阈值（迟滞，避免抖动）
             },
-            // 握拳/张开：防抖 + 边缘保护（手出画幅时不误合成树）
+            // 握拳/张开：防抖 + 仅贴边拦截误触（中心握拳可正常成树）
             modeGesture: {
                 treeCounter: 0,
                 scatterCounter: 0,
-                needTreeFrames: 12,   // 聚合需连续确认，避免误触
-                needScatterFrames: 5,
-                treeDist: 0.20,       // 握拳更严：必须明显收拢
-                scatterDist: 0.42,
-                edgeMargin: 0.1      // 靠近画面边缘视为不可靠
+                needTreeFrames: 5,    // 约 5 帧即可聚合成树
+                needScatterFrames: 4,
+                treeDist: 0.26,       // 与原先接近，保证握拳能触发
+                scatterDist: 0.40,
+                edgeMargin: 0.06     // 仅贴边时拦截“假握拳”
             }
         };
 
@@ -800,20 +800,21 @@
             requestAnimationFrame(predictWebcam);
         }
 
-        // 手靠近画面边缘或指尖被裁切时，landmark 会“缩短”，易被误判成握拳
-        function isHandUnreliable(lm) {
+        // 仅在“贴边且像握拳”时拦截，避免手往上挪出画被误合成树；画面中心正常握拳不受影响
+        function isEdgeFalseFist(lm) {
             const margin = STATE.modeGesture.edgeMargin;
-            const nearEdge = (p, pad) =>
-                p.x < pad || p.x > 1 - pad || p.y < pad || p.y > 1 - pad;
+            const palm = lm[9];
+            const nearEdge =
+                palm.x < margin || palm.x > 1 - margin ||
+                palm.y < margin || palm.y > 1 - margin;
+            if (!nearEdge) return false;
 
-            if (nearEdge(lm[9], margin) || nearEdge(lm[0], margin * 0.85)) return true;
-
-            const tips = [lm[4], lm[8], lm[12], lm[16], lm[20]];
+            const tips = [lm[8], lm[12], lm[16], lm[20]];
             let clipped = 0;
             tips.forEach((t) => {
-                if (t.x < 0.03 || t.x > 0.97 || t.y < 0.03 || t.y > 0.97) clipped++;
+                if (t.x < 0.04 || t.x > 0.96 || t.y < 0.04 || t.y > 0.96) clipped++;
             });
-            return clipped >= 2;
+            return clipped >= 1;
         }
 
         function resetModeGestureCounters() {
@@ -827,6 +828,7 @@
             if (result.landmarks && result.landmarks.length > 0) {
                 STATE.hand.detected = true;
                 const lm = result.landmarks[0];
+                const mg = STATE.modeGesture;
 
                 STATE.hand.x = (lm[9].x - 0.5) * 2;
                 STATE.hand.y = (lm[9].y - 0.5) * 2;
@@ -837,7 +839,10 @@
                 const tips = [lm[8], lm[12], lm[16], lm[20]];
                 let avgDist = 0; tips.forEach((t) => (avgDist += Math.hypot(t.x - wrist.x, t.y - wrist.y))); avgDist /= 4;
 
-                if (pinchDist < STATE.pinch.downThreshold) {
+                // 握拳优先于捏合（握拳时拇指食指也会贴近，否则永远进不了 TREE）
+                const likelyFist = avgDist < mg.treeDist;
+
+                if (!likelyFist && pinchDist < STATE.pinch.downThreshold) {
                     STATE.pinch.counter++;
                     cursorEl.classList.add('active');
 
@@ -849,26 +854,29 @@
                         STATE.pinch.cooldown = 30;
                         STATE.pinch.counter = 0;
                     }
-                } else if (pinchDist > STATE.pinch.upThreshold) {
+                } else if (pinchDist > STATE.pinch.upThreshold || likelyFist) {
                     STATE.pinch.counter = 0;
-                    STATE.pinch.isPinching = false;
-                    cursorEl.classList.remove('active');
+                    if (likelyFist) STATE.pinch.isPinching = false;
+                    if (pinchDist > STATE.pinch.upThreshold) {
+                        STATE.pinch.isPinching = false;
+                        cursorEl.classList.remove('active');
+                    }
                 }
 
-                // 手贴边/出画：仍可轻微旋转，但不切换 TREE/SCATTER
-                if (isHandUnreliable(lm)) {
-                    resetModeGestureCounters();
-                    return;
-                }
+                // 贴边误判握拳：只拦截“聚合成树”，张开手散开仍可用
+                const blockTree = isEdgeFalseFist(lm);
 
-                if (!STATE.pinch.isPinching && STATE.pinch.counter === 0) {
-                    const mg = STATE.modeGesture;
-                    if (avgDist < mg.treeDist) {
-                        mg.treeCounter++;
+                if (!STATE.pinch.isPinching) {
+                    if (likelyFist) {
                         mg.scatterCounter = 0;
-                        if (mg.treeCounter >= mg.needTreeFrames) {
-                            STATE.mode = "TREE";
-                            STATE.focusTarget = null;
+                        if (blockTree) {
+                            resetModeGestureCounters();
+                        } else {
+                            mg.treeCounter++;
+                            if (mg.treeCounter >= mg.needTreeFrames) {
+                                STATE.mode = "TREE";
+                                STATE.focusTarget = null;
+                            }
                         }
                     } else if (avgDist > mg.scatterDist) {
                         mg.scatterCounter++;
