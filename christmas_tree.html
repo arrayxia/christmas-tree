@@ -481,14 +481,14 @@
             hand: { detected: false, x: 0, y: 0 },
             rotation: { x: 0, y: 0 },
             cursorVisible: true,
-            // 新增：捏合防抖配置
+            // 捏合防抖配置（已放宽，提升灵敏度）
             pinch: {
                 counter: 0,      // 当前连续捏合帧数
-                threshold: 5,    // 必须保持 5 帧才触发 (防抖)
+                threshold: 3,    // 连续约 3 帧即可触发
                 cooldown: 0,     // 冷却时间
                 isPinching: false,
-                downThreshold: 0.04, // 进入捏合的阈值（更严格）
-                upThreshold: 0.08    // 退出捏合的阈值（迟滞，避免抖动）
+                downThreshold: 0.065, // 拇指指尖与食指指尖距离阈值（更容易进入）
+                upThreshold: 0.11     // 退出捏合的阈值（迟滞，避免抖动）
             }
         };
 
@@ -806,36 +806,37 @@
                 updateCursor(STATE.hand.x, STATE.hand.y, true);
 
                 const thumb = lm[4]; const index = lm[8]; const wrist = lm[0];
-                const pinchDist = Math.hypot(thumb.x - index.x, thumb.y - index.y);
+                // 加入 z 轴，侧向捏合时距离更稳
+                const pinchDist = Math.hypot(thumb.x - index.x, thumb.y - index.y, (thumb.z - index.z) * 0.6);
                 const tips = [lm[8], lm[12], lm[16], lm[20]];
                 let avgDist = 0; tips.forEach((t) => (avgDist += Math.hypot(t.x - wrist.x, t.y - wrist.y))); avgDist /= 4;
 
-                // --- 改进的捏合判定逻辑 (防抖 + 迟滞) ---
+                // 捏合判定：防抖 + 迟滞；捏合中优先，避免被握拳/张开抢走
                 if (pinchDist < STATE.pinch.downThreshold) {
-                    STATE.pinch.counter++; // 累积捏合帧数
-                    cursorEl.classList.add('active'); // 光标变色提示
+                    STATE.pinch.counter++;
+                    cursorEl.classList.add('active');
 
-                    // 只有当持续捏合超过阈值，且不在冷却期，才真正触发
-                    if (STATE.pinch.counter > STATE.pinch.threshold && STATE.pinch.cooldown <= 0) {
+                    if (STATE.pinch.counter >= STATE.pinch.threshold && STATE.pinch.cooldown <= 0) {
                         STATE.pinch.isPinching = true;
                         if (STATE.mode !== "FOCUS") {
                             triggerFocusMode();
                         }
-                        STATE.pinch.cooldown = 60; // 冷却 60 帧 (约1秒)
-                        STATE.pinch.counter = 0; // 重置计数
+                        STATE.pinch.cooldown = 30; // 约 0.5 秒，便于连续再捏
+                        STATE.pinch.counter = 0;
                     }
                 } else if (pinchDist > STATE.pinch.upThreshold) {
-                    // 松开到足够远，退出捏合状态
                     STATE.pinch.counter = 0;
                     STATE.pinch.isPinching = false;
                     cursorEl.classList.remove('active');
                 }
 
-                // 其他手势
-                if (avgDist < 0.25 && STATE.pinch.counter === 0) {
-                    STATE.mode = "TREE"; STATE.focusTarget = null;
-                } else if (avgDist > 0.4 && STATE.pinch.counter === 0) {
-                    STATE.mode = "SCATTER"; STATE.focusTarget = null;
+                // 其他手势（捏合过程中不切换，避免抢触发）
+                if (!STATE.pinch.isPinching && STATE.pinch.counter === 0) {
+                    if (avgDist < 0.25) {
+                        STATE.mode = "TREE"; STATE.focusTarget = null;
+                    } else if (avgDist > 0.4) {
+                        STATE.mode = "SCATTER"; STATE.focusTarget = null;
+                    }
                 }
 
             } else {
