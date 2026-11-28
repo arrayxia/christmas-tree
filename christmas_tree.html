@@ -512,7 +512,6 @@
             createDust();
 
             if (DEFAULT_PHOTO_PATHS.length > 0) await loadDefaultGallery();
-            else createDefaultPhotos();
 
             setupPostProcessing();
             setupEvents();
@@ -711,16 +710,6 @@
             }
         }
 
-        function createDefaultPhotos() {
-            const canvas = document.createElement("canvas"); canvas.width = 512; canvas.height = 512;
-            const ctx = canvas.getContext("2d"); ctx.fillStyle = "#050505"; ctx.fillRect(0, 0, 512, 512);
-            ctx.strokeStyle = "#eebb66"; ctx.lineWidth = 15; ctx.strokeRect(20, 20, 472, 472);
-            ctx.font = "500 60px Times New Roman"; ctx.fillStyle = "#eebb66"; ctx.textAlign = "center";
-            ctx.fillText("JOYEUX", 256, 230); ctx.fillText("NOEL", 256, 300);
-            const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
-            addPhotoToScene(tex);
-        }
-
         function addPhotoToScene(texture) {
             const img = texture.image || {};
             const aspect = img.width && img.height ? img.width / img.height : 1;
@@ -751,7 +740,7 @@
                     addPhotoToScene(texture); successCount++;
                 } else { console.warn("Missing photo:", DEFAULT_PHOTO_PATHS[idx]); }
             });
-            if (successCount === 0) createDefaultPhotos();
+            if (successCount === 0) console.warn("No default photos loaded.");
         }
 
         function handleImageUpload(e) {
