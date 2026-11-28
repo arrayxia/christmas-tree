@@ -489,6 +489,16 @@
                 isPinching: false,
                 downThreshold: 0.065, // 拇指指尖与食指指尖距离阈值（更容易进入）
                 upThreshold: 0.11     // 退出捏合的阈值（迟滞，避免抖动）
+            },
+            // 握拳/张开：防抖 + 边缘保护（手出画幅时不误合成树）
+            modeGesture: {
+                treeCounter: 0,
+                scatterCounter: 0,
+                needTreeFrames: 12,   // 聚合需连续确认，避免误触
+                needScatterFrames: 5,
+                treeDist: 0.20,       // 握拳更严：必须明显收拢
+                scatterDist: 0.42,
+                edgeMargin: 0.1      // 靠近画面边缘视为不可靠
             }
         };
 
@@ -790,28 +800,43 @@
             requestAnimationFrame(predictWebcam);
         }
 
+        // 手靠近画面边缘或指尖被裁切时，landmark 会“缩短”，易被误判成握拳
+        function isHandUnreliable(lm) {
+            const margin = STATE.modeGesture.edgeMargin;
+            const nearEdge = (p, pad) =>
+                p.x < pad || p.x > 1 - pad || p.y < pad || p.y > 1 - pad;
+
+            if (nearEdge(lm[9], margin) || nearEdge(lm[0], margin * 0.85)) return true;
+
+            const tips = [lm[4], lm[8], lm[12], lm[16], lm[20]];
+            let clipped = 0;
+            tips.forEach((t) => {
+                if (t.x < 0.03 || t.x > 0.97 || t.y < 0.03 || t.y > 0.97) clipped++;
+            });
+            return clipped >= 2;
+        }
+
+        function resetModeGestureCounters() {
+            STATE.modeGesture.treeCounter = 0;
+            STATE.modeGesture.scatterCounter = 0;
+        }
+
         function processGestures(result) {
-            // 1. Cooldown logic
             if (STATE.pinch.cooldown > 0) STATE.pinch.cooldown--;
 
             if (result.landmarks && result.landmarks.length > 0) {
                 STATE.hand.detected = true;
                 const lm = result.landmarks[0];
 
-                // 更新手的位置 (用于光标和旋转)
                 STATE.hand.x = (lm[9].x - 0.5) * 2;
                 STATE.hand.y = (lm[9].y - 0.5) * 2;
-
-                // 更新光标位置 (将 -1..1 映射到屏幕像素)
                 updateCursor(STATE.hand.x, STATE.hand.y, true);
 
                 const thumb = lm[4]; const index = lm[8]; const wrist = lm[0];
-                // 加入 z 轴，侧向捏合时距离更稳
                 const pinchDist = Math.hypot(thumb.x - index.x, thumb.y - index.y, (thumb.z - index.z) * 0.6);
                 const tips = [lm[8], lm[12], lm[16], lm[20]];
                 let avgDist = 0; tips.forEach((t) => (avgDist += Math.hypot(t.x - wrist.x, t.y - wrist.y))); avgDist /= 4;
 
-                // 捏合判定：防抖 + 迟滞；捏合中优先，避免被握拳/张开抢走
                 if (pinchDist < STATE.pinch.downThreshold) {
                     STATE.pinch.counter++;
                     cursorEl.classList.add('active');
@@ -821,7 +846,7 @@
                         if (STATE.mode !== "FOCUS") {
                             triggerFocusMode();
                         }
-                        STATE.pinch.cooldown = 30; // 约 0.5 秒，便于连续再捏
+                        STATE.pinch.cooldown = 30;
                         STATE.pinch.counter = 0;
                     }
                 } else if (pinchDist > STATE.pinch.upThreshold) {
@@ -830,19 +855,41 @@
                     cursorEl.classList.remove('active');
                 }
 
-                // 其他手势（捏合过程中不切换，避免抢触发）
+                // 手贴边/出画：仍可轻微旋转，但不切换 TREE/SCATTER
+                if (isHandUnreliable(lm)) {
+                    resetModeGestureCounters();
+                    return;
+                }
+
                 if (!STATE.pinch.isPinching && STATE.pinch.counter === 0) {
-                    if (avgDist < 0.25) {
-                        STATE.mode = "TREE"; STATE.focusTarget = null;
-                    } else if (avgDist > 0.4) {
-                        STATE.mode = "SCATTER"; STATE.focusTarget = null;
+                    const mg = STATE.modeGesture;
+                    if (avgDist < mg.treeDist) {
+                        mg.treeCounter++;
+                        mg.scatterCounter = 0;
+                        if (mg.treeCounter >= mg.needTreeFrames) {
+                            STATE.mode = "TREE";
+                            STATE.focusTarget = null;
+                        }
+                    } else if (avgDist > mg.scatterDist) {
+                        mg.scatterCounter++;
+                        mg.treeCounter = 0;
+                        if (mg.scatterCounter >= mg.needScatterFrames) {
+                            STATE.mode = "SCATTER";
+                            STATE.focusTarget = null;
+                        }
+                    } else {
+                        resetModeGestureCounters();
                     }
+                } else {
+                    resetModeGestureCounters();
                 }
 
             } else {
+                // 手完全离开：保持当前星空/树形态，不自动聚合
                 STATE.hand.detected = false;
                 STATE.pinch.counter = 0;
                 STATE.pinch.isPinching = false;
+                resetModeGestureCounters();
                 cursorEl.classList.remove('active');
                 updateCursor(0, 0, false);
             }
